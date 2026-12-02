@@ -17,6 +17,9 @@ var Sintaxis = {
     "Los circunstanciales (CCT, CCL, CCM, CC Cantidad, CC Causa…) se añaden FUERA del SV₁: forman un SV₂ cuyo núcleo es el SV₁ (y SV₃ si hay otro). El SV más alto lleva función \"Pred\".\n" +
     "FUNCIONES (campo fun): Suj, Pred, CD, CI, CRV (= CP, complemento de régimen), Atr, PVO, C.Adv. reg. loc. (complemento adverbial regido locativo, p. ej. guardar algo EN EL ARMARIO), " +
     "CCT, CCL, CCM, CC Cant., CC Causa, CC Fin., CC Comp., CN (esp.) o CN (expl.), C.Adj, C.Adv, T.P, C.Ag, Vocativo; deja fun vacío cuando no tenga (núcleos y complemento de D).\n" +
+    "COORDINACIÓN: nodo cat \"Coord. disy.\" (o \"Coord. cop.\", \"Coord. advers.\") SIN núcleo; sus hijos son los miembros coordinados y el nexo (palabra \"o\"/\"y\"/\"pero\", cat \"Conj\", sin función). La función es la del conjunto entero (Atr, CD, C.Adj…).\n" +
+    "MODIFICADOR ORACIONAL (M.O.): un adverbio como \"probablemente\", \"seguramente\" o un adjunto oracional va fuera de la oración: crea un nodo envoltorio cat \"O\" cuyos hijos son el SAdv (fun \"M.O.\") y la oración interior (cat \"O\", nucleo true, con su sujeto y predicado). Solo en ese caso un nodo O tiene un hijo con nucleo true.\n" +
+    "COMPLEMENTO PREPOSICIONAL DE RÉGIMEN: fun \"CRV\" (= CP). Participio concertado: \"O. subordinada adjetiva de participio concertado\" con fun \"CN explicativo\" o \"CN especificativo\". Si un CD o CI se adelanta (tematización), duplica con el pronombre (\"A aquel entrenador le gustaría…\"): el SP lleva fun \"CI\" y el pronombre \"le\" es otro SPro (fun \"CI\") y se explica como duplicación por tematización.\n" +
     "ORACIÓN: la oración (cat \"O\") NO tiene núcleo: sus hijos son el sujeto (SD/SPro/SN/oración, fun \"Suj\") y el SV más alto (fun \"Pred\"); si es impersonal, solo el SV. " +
     "Las copulativas identificadoras (\"Los modelos son las fotos\") marcan las dos funciones dudosas como \"Suj/Atr\" y \"Atr/Suj\". " +
     "Si hay subordinadas, la oración principal es \"O. compuesta (o compleja)\"; si no, \"O. simple\".\n" +
@@ -54,7 +57,7 @@ var Sintaxis = {
       msg += "\n\nYa la analizaste así (JSON):\n" + JSON.stringify({ palabras: previo.palabras, nodos: previo.nodos }) +
         "\n\nEl estudiante dice que su profesor lo haría distinto o que algo no cuadra: \"" + comentario + "\". Rehaz el análisis teniéndolo en cuenta (si el estudiante se equivoca, mantén lo correcto y explícalo en el resumen).";
     }
-    return IA.pedir(this.SISTEMA, msg, this.ESQUEMA, 3000, "medium");
+    return IA.pedir(this.SISTEMA + this.ejemplosTexto(), msg, this.ESQUEMA, 3000, "medium");
   },
 
   // ------------------------------------------------------------------ Árbol
@@ -89,7 +92,8 @@ var Sintaxis = {
       e.max = Math.max.apply(null, e.hijos.map(function (h) { return h.max; }));
       e.hijos.sort(function (a, b) { return a.min - b.min; });
       var nucleos = e.hijos.filter(function (h) { return h.d.nucleo; });
-      e.nucleo = /^O\b|^O\./.test(e.d.cat || "") ? null : (nucleos[0] || (e.hijos.length === 1 ? e.hijos[0] : null));
+      var esO = /^O\b|^O\.|^Coord/i.test(e.d.cat || "");
+      e.nucleo = esO ? (nucleos[0] || null) : (nucleos[0] || (e.hijos.length === 1 ? e.hijos[0] : null));
     }
     preparar(raiz);
     return { raiz: raiz, palabras: palabras };
@@ -112,7 +116,7 @@ var Sintaxis = {
     var abre = {}, cierra = {};
     (function marcar(e, esRaiz) {
       if (e.tipo !== "n") return;
-      if (!esRaiz && !e.nucleo && /^O/.test(e.d.cat || "")) { abre[e.min] = (abre[e.min] || "") + "["; cierra[e.max] = (cierra[e.max] || "") + "]"; }
+      if (!esRaiz && !e.d.nucleo && /^O\b|^O\./.test(e.d.cat || "")) { abre[e.min] = (abre[e.min] || "") + "["; cierra[e.max] = (cierra[e.max] || "") + "]"; }
       e.hijos.forEach(function (h) { marcar(h, false); });
     })(raiz, true);
 
@@ -186,9 +190,11 @@ var Sintaxis = {
     var L = colocar(raiz), alto;
     if (L.extremos) {
       var nombre = raiz.d.nombre || r.tipo || "Oración";
-      var mx = (L.extremos[0] + L.extremos[1]) / 2;
+      var wn = self._medir(nombre, "700 14px Inter, system-ui, sans-serif");
+      ancho = Math.max(ancho, wn + 2 * M);
+      // centrada bajo la oración, pero sin salirse del dibujo
+      var mx = Math.min(Math.max((L.extremos[0] + L.extremos[1]) / 2, wn / 2 + M), ancho - wn / 2 - M);
       texto(mx, L.ytop + 22, nombre, "sx-raiz", "middle", raiz.falsa ? "" : ' data-a="sx-ver" data-n="' + esc(raiz.id) + '"');
-      ancho = Math.max(ancho, self._medir(nombre, "700 14px Inter") + 2 * M);
       alto = L.ytop + 36;
     } else {
       linea(L.ax, L.ytop, L.ax, L.ytop + 14);
@@ -220,3 +226,110 @@ var Sintaxis = {
     return out;
   }
 };
+
+// ---------------------------------------------------------------------------------------------
+// Ejemplos resueltos como en clase. Sirven de dos cosas: se ven en la web sin necesitar IA, y se le
+// pasan a la IA como modelo de cómo quiere el profesor el análisis.
+(function () {
+  function P(texto, cat, padre, nucleo, explicacion) { return { texto: texto, cat: cat, padre: padre, nucleo: !!nucleo, explicacion: explicacion || "" }; }
+  function N(id, cat, fun, nombre, padre, nucleo, explicacion, truco) {
+    return { id: id, cat: cat, fun: fun || "", nombre: nombre || "", padre: padre, nucleo: !!nucleo, explicacion: explicacion || "", truco: truco || "" };
+  }
+  Sintaxis.EJEMPLOS = [
+    { oracion: "Ayer guardé los guantes de lana marrones en el armario.", r: {
+      tipo: "O. simple (transitiva)",
+      eob: "Alguien guarda algo en algún lugar",
+      resumen: "Sujeto omitido (Ø) + predicado. «Ayer» es circunstancial: va fuera del SV₁, por eso hay un SV₂. «En el armario» NO es circunstancial: guardar pide un lugar, es C.Adv. regido locativo y va dentro del SV₁. Despiste típico: «de lana» es CN especificativo de «guantes», no del armario.",
+      palabras: [
+        P("Ø", "Pro", "spro", true, "Pronombre vacío: el sujeto no está escrito, la terminación «-é» dice que es «yo»."),
+        P("Ayer", "Adv", "sadv", true, "Adverbio de tiempo."),
+        P("guardé", "V", "sv1", true, "Verbo transitivo, pretérito perfecto simple, 1.ª persona del singular."),
+        P("los", "D", "sd1", true, "Determinante artículo definido, masculino plural."),
+        P("guantes", "N", "sn1a", true, "Nombre común masculino plural."),
+        P("de", "P", "sp2", true, "Preposición."),
+        P("lana", "N", "sn2", true, "Nombre común sin determinante."),
+        P("marrones", "Adj", "sadj", true, "Adjetivo de color, concuerda con «guantes»."),
+        P("en", "P", "sp1", true, "Preposición."),
+        P("el", "D", "sd2", true, "Determinante artículo definido, masculino singular."),
+        P("armario", "N", "sn3", true, "Nombre común masculino singular.")
+      ],
+      nodos: [
+        N("o", "O", "", "ORACIÓN", "", false, "Sujeto + predicado. No tiene núcleo: las dos partes se unen en la oración.", ""),
+        N("spro", "SPro", "Suj", "", "o", false, "El sujeto es el pronombre vacío Ø (yo).", "El verbo está en 1.ª persona del singular («guardé») y concuerda con Ø: «Yo guardé»."),
+        N("sv2", "SV", "Pred", "", "o", false, "Predicado: el verbo con todo lo que lo completa. Tiene dos capas porque hay un circunstancial.", ""),
+        N("sadv", "SAdv", "CCT", "", "sv2", false, "Dice CUÁNDO pasó: complemento circunstancial de tiempo. Es circunstancial, así que se añade fuera del SV₁.", "Pregunta «¿cuándo guardé los guantes?» → ayer. Se puede quitar sin que la oración deje de funcionar."),
+        N("sv1", "SV", "", "", "sv2", true, "SV₁: el verbo con sus complementos que pide (argumentales): CD y C.Adv. regido.", ""),
+        N("sd1", "SD", "CD", "", "sv1", false, "Lo que se guarda: complemento directo.", "Cámbialo por «los»: «Ayer LOS guardé en el armario» → es CD. Pasiva: «Los guantes fueron guardados por mí»."),
+        N("sn1", "SN", "", "", "sd1", false, "El nombre con todo lo que lo acompaña: es el complemento del determinante «los».", ""),
+        N("sn1a", "SN", "", "", "sn1", true, "«guantes de lana», núcleo de este SN.", ""),
+        N("sp2", "SP", "CN (esp.)", "", "sn1a", false, "«de lana» especifica de qué guantes hablamos: complemento del nombre especificativo.", "Se puede cambiar por un adjetivo («guantes lanosos»); es un SP que depende de un nombre → CN."),
+        N("sn2", "SN", "T.P", "", "sp2", false, "Término de la preposición «de».", ""),
+        N("sadj", "SAdj", "", "", "sn1", false, "«marrones» modifica al SN «guantes de lana»: concuerda en plural.", "Concuerda en género y número con el nombre al que acompaña."),
+        N("sp1", "SP", "C.Adv. reg. loc.", "", "sv1", false, "Complemento adverbial regido locativo: «guardar» exige decir dónde.", "Sustitúyelo por «allí»: «Ayer los guardé allí». Sin él la oración suena incompleta («guardé los guantes» ¿dónde?) → está regido."),
+        N("sd2", "SD", "T.P", "", "sp1", false, "Término de la preposición «en».", ""),
+        N("sn3", "SN", "", "", "sd2", false, "Complemento del determinante «el».", "")
+      ] } },
+
+    { oracion: "Estoy seguro de que acertarás bien.", r: {
+      tipo: "O. compuesta (o compleja)",
+      eob: "Alguien está seguro de algo",
+      resumen: "Principal con sujeto omitido y atributo «seguro». El complemento de «seguro» es «de que acertarás bien», una subordinada sustantiva con V flexionado que funciona como término de la preposición «de». Dentro de ella, «bien» es CCM del verbo «acertarás». Despiste típico: «que» aquí es solo nexo, no tiene función.",
+      palabras: [
+        P("Ø", "Pro", "spro1", true, "Sujeto omitido de la principal (yo)."),
+        P("Estoy", "V", "sv1", true, "Verbo copulativo, 1.ª persona del singular."),
+        P("seguro", "Adj", "sadj", true, "Adjetivo: atributo."),
+        P("de", "P", "sp1", true, "Preposición exigida por «seguro»."),
+        P("que", "Conj", "osub", false, "Conjunción subordinante: abre la subordinada."),
+        P("Ø", "Pro", "spro2", true, "Sujeto omitido de «acertarás» (tú)."),
+        P("acertarás", "V", "sv1b", true, "Verbo, futuro, 2.ª persona del singular."),
+        P("bien", "Adv", "sadv", true, "Adverbio de modo.")
+      ],
+      nodos: [
+        N("o", "O", "", "O. compuesta (o compleja)", "", false, "Hay una subordinada dentro, así que la oración es compuesta.", ""),
+        N("spro1", "SPro", "Suj", "", "o", false, "Sujeto omitido.", "«Estoy» está en 1.ª persona: «Yo estoy»."),
+        N("sv", "SV", "Pred", "", "o", false, "Predicado: «estar» + atributo.", ""),
+        N("sv1", "SV", "", "", "sv", true, "El verbo copulativo «estoy».", ""),
+        N("sadj", "SAdj", "Atr", "", "sv", false, "Lo que se atribuye al sujeto: cómo estoy. Atributo.", "Cámbialo por «lo»: «Lo estoy» → Atr. Concuerda con el sujeto («segura» si fuera ella)."),
+        N("sp1", "SP", "C.Adj", "", "sadj", false, "«seguro de algo»: la preposición la pide el adjetivo, es su complemento (C.Adj).", "Quita «de que acertarás bien»: «Estoy seguro» queda incompleto. Lo pide el adjetivo."),
+        N("osub", "O", "T.P", "O. subordinada sustantiva enunciativa con V flexionado", "sp1", false, "Oración subordinada que hace de sustantivo (se puede cambiar por «eso»: «seguro de eso»). Es término de la preposición «de».", "Sustituye la subordinada por «eso»: «Estoy seguro de eso». Si cuadra, es sustantiva."),
+        N("spro2", "SPro", "Suj", "", "osub", false, "Sujeto omitido de «acertarás» (tú).", "Terminación «-ás» → 2.ª persona: «tú»."),
+        N("svb", "SV", "Pred", "", "osub", false, "Predicado de la subordinada, con una capa más por el circunstancial.", ""),
+        N("sadv", "SAdv", "CCM", "", "svb", false, "Cómo acertarás: complemento circunstancial de modo.", "Pregunta «¿cómo acertarás?» → bien."),
+        N("sv1b", "SV", "", "", "svb", true, "El verbo «acertarás».", "")
+      ] } },
+
+    { oracion: "Es generosamente ignorante o moderadamente divertida.", r: {
+      tipo: "O. simple (copulativa, con coordinación)",
+      eob: "Alguien es algo",
+      resumen: "Sujeto omitido + verbo copulativo «es» + atributo. El atributo son dos SAdj coordinados con «o» (coordinación disyuntiva: una cosa o la otra). Los adverbios «generosamente» y «moderadamente» son complementos del adjetivo (C.Adj). Despiste típico: la conjunción «o» no es ni sintagma ni tiene función: solo une.",
+      palabras: [
+        P("Ø", "Pro", "spro", true, "Sujeto omitido (él/ella)."),
+        P("Es", "V", "sv1", true, "Verbo copulativo, 3.ª persona del singular."),
+        P("generosamente", "Adv", "sadv1", true, "Adverbio de modo/grado que modifica al adjetivo."),
+        P("ignorante", "Adj", "sadj1", true, "Adjetivo."),
+        P("o", "Conj", "coord", false, "Conjunción coordinante disyuntiva: ofrece una opción u otra."),
+        P("moderadamente", "Adv", "sadv2", true, "Adverbio que modifica al adjetivo."),
+        P("divertida", "Adj", "sadj2", true, "Adjetivo.")
+      ],
+      nodos: [
+        N("o", "O", "", "O. simple", "", false, "Sujeto + predicado, sin ninguna oración dentro.", ""),
+        N("spro", "SPro", "Suj", "", "o", false, "Sujeto omitido.", "«Es» es 3.ª persona del singular: «Ella es…», «Él es…»."),
+        N("sv", "SV", "Pred", "", "o", false, "Predicado: verbo copulativo + atributo.", ""),
+        N("sv1", "SV", "", "", "sv", true, "El verbo copulativo «es».", ""),
+        N("coord", "Coord. disy.", "Atr", "", "sv", false, "Dos adjetivos unidos por «o»: coordinación disyuntiva. El conjunto entero es el atributo.", "Cámbialo por «lo»: «Lo es» → Atr. Si pudieras poner «y» en vez de «o» sería copulativa; aquí «o» da a elegir."),
+        N("sadj1", "SAdj", "", "", "coord", false, "Primer miembro coordinado.", ""),
+        N("sadv1", "SAdv", "C.Adj", "", "sadj1", false, "Modifica al adjetivo «ignorante»: complemento del adjetivo.", "Responde a «¿cómo de ignorante?»."),
+        N("sadj2", "SAdj", "", "", "coord", false, "Segundo miembro coordinado.", ""),
+        N("sadv2", "SAdv", "C.Adj", "", "sadj2", false, "Modifica al adjetivo «divertida».", "Responde a «¿cómo de divertida?».")
+      ] } }
+  ];
+
+  // Ejemplos en formato corto para el prompt (solo la estructura, sin explicaciones largas)
+  Sintaxis.ejemplosTexto = function () {
+    var txt = "\n\nEJEMPLOS RESUELTOS (así quiere el profesor el análisis; sigue exactamente este formato y estas convenciones):";
+    Sintaxis.EJEMPLOS.forEach(function (e) {
+      txt += "\n\nOración: " + e.oracion + "\n" + JSON.stringify(e.r);
+    });
+    return txt;
+  };
+})();
