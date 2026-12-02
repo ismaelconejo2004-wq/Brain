@@ -1,0 +1,16 @@
+{
+  "name": "Sintaxis · analizador de oraciones",
+  "short_name": "Sintaxis",
+  "description": "Analiza sintácticamente cualquier oración como en clase y explica el porqué de cada cosa.",
+  "lang": "es",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F6F5F1",
+  "theme_color": "#F6F5F1",
+  "icons": [
+    { "src": "../iconos/icono.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "../iconos/icono-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "../iconos/icono-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
