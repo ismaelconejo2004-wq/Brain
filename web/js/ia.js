@@ -41,14 +41,14 @@ var IA = {
 
   idioma: function () { return { es: "español", ca: "catalán", en: "inglés" }[E().ajustes.idioma] || "español"; },
 
-  pedir: async function (sistema, contenido, esquema, caracteres, esfuerzo) {
+  pedir: async function (sistema, contenido, esquema, caracteres) {
     var client = await this.cliente();
     var params = {
       model: this.MODELO,
       max_tokens: 16000,
       system: sistema,
       messages: [{ role: "user", content: contenido }],
-      output_config: { effort: esfuerzo || "low" },
+      output_config: { effort: "low" },
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default"
     };
